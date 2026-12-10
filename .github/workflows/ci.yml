@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest tests -v
+
+  prometheus:
+    name: Prometheus config and rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install PyYAML
+      - run: python tests/extract_rules.py tests/rules
+      - name: promtool check rules
+        run: >
+          docker run --rm -v "$PWD/tests/rules:/work" -w /work
+          --entrypoint promtool prom/prometheus:v2.54.1
+          check rules rules.yml
+      - name: promtool test rules
+        run: >
+          docker run --rm -v "$PWD/tests/rules:/work" -w /work
+          --entrypoint promtool prom/prometheus:v2.54.1
+          test rules recording_rules_test.yml
+      - name: promtool check mock config
+        run: >
+          docker run --rm -v "$PWD/mock:/work" -w /work
+          --entrypoint promtool prom/prometheus:v2.54.1
+          check config prometheus-mock.yml
+
+  kustomize:
+    name: Kustomize build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: kubectl kustomize . > /dev/null
+
+  mock-image:
+    name: Mock exporter image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t csi-mock-exporter mock/mock-exporter
+      - name: Exporter serves the standard metric
+        run: |
+          docker run -d --name exporter -e SEED=1 -p 9809:9809 csi-mock-exporter
+          for i in $(seq 1 20); do
+            curl -sf http://localhost:9809/metrics | grep -q csi_sidecar_operations_seconds_count && exit 0
+            sleep 1
+          done
+          docker logs exporter
+          exit 1
+
+  ui:
+    name: UI build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - run: npm run build

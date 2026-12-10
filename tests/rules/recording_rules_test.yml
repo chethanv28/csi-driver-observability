@@ -1,0 +1,43 @@
+# promtool unit tests for the recording rules in deploy/prometheus/configmap.yaml.
+#
+#   python tests/extract_rules.py tests/rules
+#   promtool test rules tests/rules/recording_rules_test.yml
+rule_files:
+  - rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      # CreateVolume: 3 successful and 1 failed (Unavailable) call per minute.
+      - series: 'csi_sidecar_operations_seconds_count{driver_name="csi.example.com", method_name="/csi.v1.Controller/CreateVolume", grpc_status_code="OK"}'
+        values: '0+3x20'
+      - series: 'csi_sidecar_operations_seconds_count{driver_name="csi.example.com", method_name="/csi.v1.Controller/CreateVolume", grpc_status_code="Unavailable"}'
+        values: '0+1x20'
+      # DeleteVolume: no failures at all.
+      - series: 'csi_sidecar_operations_seconds_count{driver_name="csi.example.com", method_name="/csi.v1.Controller/DeleteVolume", grpc_status_code="OK"}'
+        values: '0+5x20'
+      # CreateVolume latency: every successful call takes between 0.5 s and 1 s.
+      - series: 'csi_sidecar_operations_seconds_bucket{driver_name="csi.example.com", method_name="/csi.v1.Controller/CreateVolume", grpc_status_code="OK", le="0.5"}'
+        values: '0+0x20'
+      - series: 'csi_sidecar_operations_seconds_bucket{driver_name="csi.example.com", method_name="/csi.v1.Controller/CreateVolume", grpc_status_code="OK", le="1"}'
+        values: '0+3x20'
+      - series: 'csi_sidecar_operations_seconds_bucket{driver_name="csi.example.com", method_name="/csi.v1.Controller/CreateVolume", grpc_status_code="OK", le="+Inf"}'
+        values: '0+3x20'
+
+    promql_expr_test:
+      # 1 failing call out of 4 is a 25 % error rate. Methods without failures
+      # produce no series.
+      - expr: job:csi_sidecar_error_rate:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'job:csi_sidecar_error_rate:rate5m{driver_name="csi.example.com", method_name="/csi.v1.Controller/CreateVolume", grpc_status_code="Unavailable"}'
+            value: 0.25
+
+      # All observations fall in the (0.5, 1] bucket, so the median is its midpoint.
+      - expr: job:csi_sidecar_ops_p50:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'job:csi_sidecar_ops_p50:rate5m{driver_name="csi.example.com", method_name="/csi.v1.Controller/CreateVolume"}'
+            value: 0.75

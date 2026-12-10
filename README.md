@@ -256,6 +256,32 @@ See [`ui/README.md`](ui/README.md) for details on connecting to a live Prometheu
 
 ---
 
+## Testing
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest tests
+```
+
+The tests cover the mock exporter (metrics emitted, scenario error rates,
+seeded reproducibility) and check that dashboards, manifests and Prometheus
+configuration are consistent with each other.
+
+The recording rules have promtool unit tests in `tests/rules/`:
+
+```bash
+.venv/bin/python tests/extract_rules.py tests/rules
+docker run --rm -v "$PWD/tests/rules:/work" -w /work --entrypoint promtool \
+  prom/prometheus:v2.54.1 test rules recording_rules_test.yml
+```
+
+All of these checks, together with a Kustomize build, a build of the mock
+exporter image and a build of the UI, run in GitHub Actions on every pull
+request.
+
+---
+
 ## License
 
 Apache 2.0
