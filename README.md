@@ -152,7 +152,7 @@ docker compose up --build
 
 ### Switch scenarios
 
-Edit the `SCENARIO` variable in `mock/docker-compose.yml` (or pass via CLI):
+Pass `SCENARIO` on the command line (the default is `normal`):
 
 | Scenario | Error rate | Latency |
 |---|---|---|
@@ -162,6 +162,16 @@ Edit the `SCENARIO` variable in `mock/docker-compose.yml` (or pass via CLI):
 
 ```bash
 SCENARIO=failing docker compose up --build
+```
+
+### Reproducible runs
+
+Set `SEED` to an integer to make the exporter generate exactly the same
+sequence of observations every time, for example when comparing two versions
+of a dashboard or a recording rule:
+
+```bash
+SEED=42 SCENARIO=degraded docker compose up --build
 ```
 
 ### Driver profiles

@@ -14,6 +14,11 @@ Environment variables:
     SCENARIO      normal | degraded | failing   (default: normal)
     DRIVER        generic | vsphere             (default: generic)
     DRIVER_NAME   CSI driver name label         (default: csi.example.com)
+    SEED          integer RNG seed              (default: unset, non-deterministic)
+
+Setting SEED makes the sequence of generated observations reproducible, so the
+same scenario can be replayed when comparing dashboards, recording rules or
+alerting rules.
 
 Usage:
     pip install -r requirements.txt
@@ -35,7 +40,22 @@ from prometheus_client import CollectorRegistry, Gauge, Histogram, MetricsHandle
 
 SCENARIO    = os.environ.get("SCENARIO",    "normal").lower()
 DRIVER      = os.environ.get("DRIVER",      "generic").lower()
-DRIVER_NAME = os.environ.get("DRIVER_NAME", "csi.vsphere.vmware.com" if DRIVER == "vsphere" else "csi.example.com")
+# Empty values are treated as unset, so docker-compose can pass them through.
+DRIVER_NAME = os.environ.get("DRIVER_NAME") or ("csi.vsphere.vmware.com" if DRIVER == "vsphere" else "csi.example.com")
+SEED        = os.environ.get("SEED") or None
+
+SCENARIOS = ("normal", "degraded", "failing")
+DRIVERS   = ("generic", "vsphere")
+
+if SCENARIO not in SCENARIOS:
+    raise SystemExit(f"Unknown SCENARIO {SCENARIO!r}; expected one of {', '.join(SCENARIOS)}")
+if DRIVER not in DRIVERS:
+    raise SystemExit(f"Unknown DRIVER {DRIVER!r}; expected one of {', '.join(DRIVERS)}")
+if SEED is not None:
+    try:
+        random.seed(int(SEED))
+    except ValueError:
+        raise SystemExit(f"SEED must be an integer, got {SEED!r}")
 
 # gRPC status code weights per scenario — (code, probability)
 _GRPC_WEIGHTS = {
@@ -184,73 +204,77 @@ def _vsphere_outcome():
 # Metric generation loop
 # ---------------------------------------------------------------------------
 
+def generate_tick(tick):
+    """Record one tick's worth of synthetic observations into the registries."""
+
+    # ── Standard CSI sidecar metrics (always) ────────────────────────
+    for method in _METHODS:
+        for _ in range(random.randint(1, 3)):
+            code = _grpc_outcome()
+            lat  = _sample_latency(0.5, 8.0)
+            csi_sidecar_ops.labels(
+                driver_name=DRIVER_NAME,
+                grpc_status_code=code,
+                method_name=method,
+            ).observe(lat)
+
+    # ── vSphere-specific extras ───────────────────────────────────────
+    if DRIVER == "vsphere":
+        for optype in _VSPHERE_CSI_OPTYPES:
+            for _ in range(random.randint(1, 3)):
+                voltype = random.choice(["block", "file"])
+                status, fault = _vsphere_outcome()
+                vsphere_csi_ops.labels(
+                    voltype=voltype, optype=optype,
+                    status=status, faulttype=fault,
+                ).observe(_sample_latency(1.5, 8.0))
+
+        for optype in _VSPHERE_CNS_OPTYPES:
+            status, _ = _vsphere_outcome()
+            vsphere_cns_ops.labels(optype=optype, status=status).observe(
+                _sample_latency(0.3, 4.0)
+            )
+
+        for req in _VSPHERE_VC_REQUESTS:
+            status, _ = _vsphere_outcome()
+            vsphere_vc_req.labels(
+                request=req, client="csi-controller", status=status
+            ).observe(_sample_latency(0.1, 2.5))
+
+        if SCENARIO == "normal":
+            accessible, inaccessible = random.randint(95, 130), 0
+        elif SCENARIO == "degraded":
+            accessible  = random.randint(80, 120)
+            inaccessible = random.randint(1, 4)
+        else:
+            accessible  = random.randint(40, 90)
+            inaccessible = random.randint(6, 25)
+
+        vsphere_vol_health.labels(volume_health_type="accessible-volumes").set(accessible)
+        vsphere_vol_health.labels(volume_health_type="inaccessible-volumes").set(inaccessible)
+
+        if tick % 30 == 0:
+            sync_status = (
+                "pass" if SCENARIO == "normal"
+                else random.choices(["pass", "fail"], weights=[0.7, 0.3])[0]
+            )
+            vsphere_full_sync.labels(status=sync_status).observe(
+                _sample_latency(4.0, 20.0)
+            )
+
+        missing = (
+            0 if SCENARIO == "normal"
+            else random.randint(1, 3) if SCENARIO == "degraded"
+            else random.randint(4, 12)
+        )
+        vsphere_pv_missing.labels(vc="vcenter-01.lab.local").set(missing)
+
+
 def _generate():
     tick = 0
     while True:
         tick += 1
-
-        # ── Standard CSI sidecar metrics (always) ────────────────────────
-        for method in _METHODS:
-            for _ in range(random.randint(1, 3)):
-                code = _grpc_outcome()
-                lat  = _sample_latency(0.5, 8.0)
-                csi_sidecar_ops.labels(
-                    driver_name=DRIVER_NAME,
-                    grpc_status_code=code,
-                    method_name=method,
-                ).observe(lat)
-
-        # ── vSphere-specific extras ───────────────────────────────────────
-        if DRIVER == "vsphere":
-            for optype in _VSPHERE_CSI_OPTYPES:
-                for _ in range(random.randint(1, 3)):
-                    voltype = random.choice(["block", "file"])
-                    status, fault = _vsphere_outcome()
-                    vsphere_csi_ops.labels(
-                        voltype=voltype, optype=optype,
-                        status=status, faulttype=fault,
-                    ).observe(_sample_latency(1.5, 8.0))
-
-            for optype in _VSPHERE_CNS_OPTYPES:
-                status, _ = _vsphere_outcome()
-                vsphere_cns_ops.labels(optype=optype, status=status).observe(
-                    _sample_latency(0.3, 4.0)
-                )
-
-            for req in _VSPHERE_VC_REQUESTS:
-                status, _ = _vsphere_outcome()
-                vsphere_vc_req.labels(
-                    request=req, client="csi-controller", status=status
-                ).observe(_sample_latency(0.1, 2.5))
-
-            if SCENARIO == "normal":
-                accessible, inaccessible = random.randint(95, 130), 0
-            elif SCENARIO == "degraded":
-                accessible  = random.randint(80, 120)
-                inaccessible = random.randint(1, 4)
-            else:
-                accessible  = random.randint(40, 90)
-                inaccessible = random.randint(6, 25)
-
-            vsphere_vol_health.labels(volume_health_type="accessible-volumes").set(accessible)
-            vsphere_vol_health.labels(volume_health_type="inaccessible-volumes").set(inaccessible)
-
-            if tick % 30 == 0:
-                sync_status = (
-                    "pass" if SCENARIO == "normal"
-                    else random.choices(["pass", "fail"], weights=[0.7, 0.3])[0]
-                )
-                vsphere_full_sync.labels(status=sync_status).observe(
-                    _sample_latency(4.0, 20.0)
-                )
-
-            missing = (
-                0 if SCENARIO == "normal"
-                else random.randint(1, 3) if SCENARIO == "degraded"
-                else random.randint(4, 12)
-            )
-            vsphere_pv_missing.labels(vc="vcenter-01.lab.local").set(missing)
-
+        generate_tick(tick)
         time.sleep(2)
 
 # ---------------------------------------------------------------------------
