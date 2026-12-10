@@ -14,3 +14,10 @@ __pycache__/
 
 # Grafana admin password override — do not commit
 deploy/grafana/secret.local.yaml
+
+# Python tooling
+.pytest_cache/
+
+# Files extracted from the Prometheus ConfigMap for promtool (tests/extract_rules.py)
+tests/rules/rules.yml
+tests/rules/prometheus.yml
