@@ -5,6 +5,31 @@ exposes Prometheus metrics. Works out of the box with every driver that uses the
 standard Kubernetes CSI sidecar containers (`external-provisioner`,
 `external-attacher`, `external-resizer`, `external-snapshotter`).
 
+[![CI](https://github.com/chethanv28/csi-driver-observability/actions/workflows/ci.yml/badge.svg)](https://github.com/chethanv28/csi-driver-observability/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+## Why this exists
+
+Kubernetes storage operations (provisioning, attaching, resizing and
+snapshotting volumes) are carried out by CSI drivers from many vendors, and
+each vendor ships its own monitoring, if any. That makes it hard to compare
+drivers, or to study storage behaviour in a way that someone else can repeat.
+
+This project provides:
+
+- **One driver-agnostic view** built only on the metric that every standard
+  CSI sidecar already emits, so the same dashboard and recording rules apply to
+  any driver.
+- **A reproducible test bed**: a mock exporter that generates CSI metrics for
+  healthy, degraded and failing conditions, optionally from a fixed random
+  seed, so dashboards, rules and alert thresholds can be developed and compared
+  without a storage back end or a Kubernetes cluster.
+- **Driver profiles** that add vendor-specific metrics on top of the common
+  view (currently vSphere).
+
+It is aimed at storage administrators, CSI driver developers, and researchers
+and students who study the performance and reliability of container storage.
+
 > **Quick local demo — no Kubernetes required:**
 > ```bash
 > cd mock && docker compose up --build
@@ -282,6 +307,23 @@ request.
 
 ---
 
+## Contributing and support
+
+Bug reports, driver profiles and other contributions are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for how to get help, report a problem or
+submit a change, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the
+standards we ask participants to follow. Changes are recorded in
+[CHANGELOG.md](CHANGELOG.md).
+
+---
+
+## Citing
+
+If you use this software in your work, please cite it using the metadata in
+[CITATION.cff](CITATION.cff) (GitHub shows a "Cite this repository" button).
+
+---
+
 ## License
 
-Apache 2.0
+[Apache License 2.0](LICENSE)
