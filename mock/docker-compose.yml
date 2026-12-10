@@ -15,9 +15,12 @@ services:
       - "2112:2112"   # vSphere controller extras (DRIVER=vsphere only)
       - "2113:2113"   # vSphere syncer extras     (DRIVER=vsphere only)
     environment:
-      - DRIVER=vsphere        # generic | vsphere
-      - SCENARIO=normal       # normal  | degraded | failing
-      - DRIVER_NAME=csi.vsphere.vmware.com
+      # Each value can be overridden from the shell, for example:
+      #   SCENARIO=failing SEED=42 docker compose up --build
+      - DRIVER=${DRIVER:-vsphere}        # generic | vsphere
+      - SCENARIO=${SCENARIO:-normal}     # normal  | degraded | failing
+      - DRIVER_NAME=${DRIVER_NAME:-}     # empty = default for the chosen DRIVER
+      - SEED=${SEED:-}                   # integer for reproducible runs; empty = random
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c",
