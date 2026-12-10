@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "CSI Driver Observability"
+type: software
+authors:
+  - given-names: Chethan
+    family-names: Venkatesh
+repository-code: "https://github.com/chethanv28/csi-driver-observability"
+license: Apache-2.0
+version: 0.1.0
+date-released: "2026-05-18"
+keywords:
+  - Kubernetes
+  - Container Storage Interface
+  - observability
+  - Prometheus
+  - Grafana
