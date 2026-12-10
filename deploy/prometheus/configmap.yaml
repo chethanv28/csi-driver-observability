@@ -94,11 +94,14 @@ data:
               histogram_quantile(0.99, sum by(le, method_name, driver_name) (
                 rate(csi_sidecar_operations_seconds_bucket{grpc_status_code="OK"}[5m])))
 
-          # Error rate = non-OK gRPC status codes / total calls
+          # Error rate = non-OK calls / all calls, per driver and method,
+          # broken down by the gRPC status code of the failing calls.
+          # The denominator must not be grouped by grpc_status_code, otherwise
+          # every series divides by itself and the ratio is always 1.
           - record: job:csi_sidecar_error_rate:rate5m
             expr: |
               sum by(method_name, driver_name, grpc_status_code) (
                 rate(csi_sidecar_operations_seconds_count{grpc_status_code!="OK"}[5m]))
-              /
-              sum by(method_name, driver_name, grpc_status_code) (
+              / on(method_name, driver_name) group_left
+              sum by(method_name, driver_name) (
                 rate(csi_sidecar_operations_seconds_count[5m]))
